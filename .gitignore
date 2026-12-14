@@ -1,0 +1,47 @@
+# Local private project governance and planning (Spanish, not for public repo)
+instrucciones.md
+
+# Secrets and environment variables
+.env
+.env.*
+!.env.example
+
+# Proprietary thermophysical data (Aspen Plus v14) and local-only inputs (ADR-003)
+data/local/
+base_termo_pmma_limpia.csv
+datos_termo_pmma_*.csv
+
+# Unsafe ML serialization formats blocked from public repo (ADR-004)
+*.pkl
+*.pickle
+*.joblib
+
+# Internal academic deliverables and spreadsheets
+entregables_pdf/
+*.xlsx
+
+# Python bytecode, packaging, and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+build/
+dist/
+*.egg-info/
+
+# Testing, linting, and coverage caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
