@@ -1,0 +1,42 @@
+Third-Party Attributions and Scientific Notices
+==============================================
+
+Original software source code in this repository is licensed under the MIT
+License (see `LICENSE`). This file records the scientific, experimental,
+and academic attributions associated with the PMMA cell-cast reactor
+Digital Twin project.
+
+1. Pilot-Plant Experimental Dataset
+-----------------------------------
+The digitized experimental temperature profiles (134 thermal records across
+3.0 mm and 6.0 mm PMMA sheets measured at axial boundaries z = 0 and z = L)
+originate from:
+
+  M. Rivera-Toledo, L. E. García-Crispín, A. Flores-Tlacuahuac, and
+  L. Vílchis-Ramírez, "Dynamic modeling and experimental validation of the
+  MMA cell-cast process for plastic sheet production," Industrial & Engineering
+  Chemistry Research, vol. 45, no. 25, pp. 8539-8553, Dec. 2006.
+  DOI: 10.1021/ie060206u
+
+2. Diffusion-Controlled Polymerization Kinetics Framework
+---------------------------------------------------------
+The kinetic model accounting for gel and glass effects in free-radical MMA
+polymerization follows the formulation of:
+
+  W. Y. Chiu, G. M. Carratt, and D. S. Soong, "A computer model for the gel
+  effect in free-radical polymerization," Macromolecules, vol. 16, no. 3,
+  pp. 348-357, 1983.
+
+3. Figures and Academic Origin
+------------------------------
+Methodology and diagnostic figures (`images/fig1_*.jpg` through
+`images/fig7_*.jpg`) were adapted into English by Axel Daniel Quintana Mora
+from his undergraduate academic stay report ("Informe Final de Estancia",
+IFE), Facultad de Química, Universidad Nacional Autónoma de México (UNAM).
+
+4. Exclusion of Proprietary Thermophysical Tables (ADR-003)
+-----------------------------------------------------------
+No proprietary thermophysical property tables exported from Aspen Plus v14
+are distributed in this repository. Refer to `docs/DECISIONS.md` (ADR-003)
+for details on the decoupled open-literature closure and optional local
+table loader.
