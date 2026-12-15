@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
 ### Added
 - Hardened `.gitignore` blocking secrets, local governance notes, unsafe `.pkl`/`.joblib` artifacts, internal academic documents, and proprietary thermophysical tables.
 - MIT `LICENSE` and scientific third-party attributions in `NOTICE`.
@@ -15,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial `pytest` suite (`tests/test_smoke.py`) verifying package import resolution, required governance/legal files, and automated git-tracking checks against forbidden files.
 - Ruff linter (including Bandit security rules `S`) and formatting configuration in `pyproject.toml`.
 - Least-privilege GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `ruff check`, `ruff format --check`, and `pytest` across Python 3.11 and 3.12.
+- Consolidated English `README.md` with scientific methodology, validated operating domain, reproducible setup instructions, roadmap, and references.
 
 ### Changed
 - Standardized the default Git branch to `main` and established English-only public commit conventions.
