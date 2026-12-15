@@ -11,9 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `.gitignore` blocking secrets, local governance notes, unsafe `.pkl`/`.joblib` artifacts, internal academic documents, and proprietary thermophysical tables.
 - MIT `LICENSE` and scientific third-party attributions in `NOTICE`.
 - Public Architecture Decision Records in `docs/DECISIONS.md` (`ADR-001` through `ADR-004`).
+- Standard `src/` Python package layout (`pyproject.toml`, `src/pmma_digital_twin/`) with editable development installation support.
+- Initial `pytest` suite (`tests/test_smoke.py`) verifying package import resolution, required governance/legal files, and automated git-tracking checks against forbidden files.
+- Ruff linter (including Bandit security rules `S`) and formatting configuration in `pyproject.toml`.
+- Least-privilege GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `ruff check`, `ruff format --check`, and `pytest` across Python 3.11 and 3.12.
 
 ### Changed
 - Standardized the default Git branch to `main` and established English-only public commit conventions.
+- Updated `.gitignore` to also exclude local Spanish learning notes (`notas_aprendizaje.md`).
 
 ## [0.0.0] - 2026-12-13
 

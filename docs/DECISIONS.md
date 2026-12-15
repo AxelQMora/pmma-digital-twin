@@ -31,8 +31,9 @@ This document tracks key architectural, legal, security, and engineering governa
 - **Context:** Building a multi-stage scientific software project (`v0.1` through `v1.0`) requires clear auditability of scope, architecture shifts, and version milestones without exposing local working notes in the public Git history.
 - **Decision:**
   - Development proceeds incrementally in bounded feature versions (`v0.1` Foundations, `v0.2` SQL Data Layer, `v0.3` 1D MOL Deterministic Solver, `v0.4` SGML Digital Twin, `v0.5` Local API & Web UI, `v1.0` Public HTTPS Deployment & Security Audit) on dedicated feature branches with atomic commits.
-  - Local working governance notes (`instrucciones.md`) remain ignored via `.gitignore`.
+  - Local working governance notes (`instrucciones.md`) and learning notes (`notas_aprendizaje.md`) remain ignored via `.gitignore`.
   - Every milestone, scope update, or architectural change must be accompanied by synchronized updates to `CHANGELOG.md` and `docs/DECISIONS.md`.
+  - Automated code quality and repository hygiene are enforced via a `src/` Python package layout (`pyproject.toml`), Ruff linting/formatting (including Bandit security rules), `pytest` repository-hygiene tests, and a least-privilege GitHub Actions CI workflow (`permissions: contents: read`).
 - **Consequences:** Ensures the public repository maintains a clean, English-only, auditable decision trail aligned with industrial engineering practices.
 
 ### ADR-003: Decoupled Thermophysical Closure Architecture (Strategy Pattern)
