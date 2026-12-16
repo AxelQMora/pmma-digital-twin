@@ -1,6 +1,6 @@
 # PMMA Cell-Cast Reactor Digital Twin
 
-**Current release:** `v0.1.0` (Repository Foundations) — **Author:** Axel Daniel Quintana Mora
+**Current release:** `v0.2.0` (Relational SQL Data Layer) — **Author:** Axel Daniel Quintana Mora
 
 ## Summary
 
@@ -48,9 +48,9 @@ Predictions of the SGML Digital Twin are validated strictly within the following
 **Key limitations:**
 - Extrapolating outside these bounds or predicting intermediate sheet thicknesses without formal retraining and physical validation is unsupported and will be blocked at input validation in the production service.
 - Proprietary thermophysical property tables exported from Aspen Plus v14 are intentionally excluded from this repository (see [ADR-003](./docs/DECISIONS.md#adr-003-decoupled-thermophysical-closure-architecture-strategy-pattern)).
-- As of `v0.1.0`, this repository establishes packaging, governance, automated hygiene checks, and CI foundations; the SQL data layer (`v0.2`), 1D MOL solver (`v0.3`), safe-serialized SGML Digital Twin (`v0.4`), and web UI (`v0.5`–`v1.0`) will be released incrementally.
+- As of `v0.2.0`, the repository includes packaging, governance, automated hygiene checks, CI, and the audited relational SQLite data layer (`pmma_digital_twin.db`); the 1D MOL solver (`v0.3`), safe-serialized SGML Digital Twin (`v0.4`), and web UI (`v0.5`–`v1.0`) will be released incrementally.
 
-## Development Setup (v0.1.0)
+## Development Setup and SQL Data Layer (`v0.2.0`)
 
 Requires Python `>= 3.10`:
 
@@ -68,12 +68,29 @@ ruff format --check .
 pytest
 ```
 
+Build the local SQLite database from read-only synthetic sources (`banco_datos_resumen.csv` and `banco_datos_pmma.npz`) and query it via the read-only `ReactorRepository`:
+
+```bash
+python -m pmma_digital_twin.db.ingest \
+  --source-dir /path/to/bancos_de_datos \
+  --db-path data/processed/pmma_reactor.db
+```
+
+```python
+from pmma_digital_twin.db import ReactorRepository
+
+repo = ReactorRepository("data/processed/pmma_reactor.db")
+runs = repo.get_runs(split="test", thickness_mm=3.0)
+profile = repo.get_profile(int(runs.iloc[0]["run_id"]))
+exp_df = repo.get_experimental_records(thickness_mm=6.0, axial_position="zL")
+```
+
 ## Roadmap and Documentation
 
 | Version | Scope | Status |
 | :--- | :--- | :--- |
 | `v0.1.0` | Repository foundations (`src/` layout, MIT license, ADRs, `ruff`, `pytest`, CI) | **Completed** |
-| `v0.2` | Relational SQL layer (experimental records, metadata, 360 synthetic runs) | Planned |
+| `v0.2.0` | Relational SQL layer (experimental records, metadata, 360 synthetic runs) | **Completed** |
 | `v0.3` | Refactored 1D MOL deterministic simulator with decoupled thermophysical closure | Planned |
 | `v0.4` | SGML Digital Twin with safe weight serialization and SHA-256 verification | Planned |
 | `v0.5` | Local backend service and interactive English web interface | Planned |
