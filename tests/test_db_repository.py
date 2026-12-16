@@ -1,0 +1,138 @@
+"""Unit and security tests for ReactorRepository parameterized queries."""
+
+from __future__ import annotations
+
+from contextlib import closing
+
+import pytest
+
+from pmma_digital_twin.db import ReactorRepository, get_connection
+
+
+def test_get_runs_supports_split_thickness_and_operating_ranges(
+    sample_repo: ReactorRepository,
+) -> None:
+    all_runs = sample_repo.get_runs()
+    assert len(all_runs) == 2
+
+    train_3mm = sample_repo.get_runs(split="train", thickness_mm=3.0)
+    assert train_3mm["run_id"].tolist() == [0]
+
+    control_range = sample_repo.get_runs(
+        t0_range=(20.0, 30.0),
+        i0_range=(0.02, 0.03),
+        ta_in_range=(50.0, 51.0),
+    )
+    assert control_range["run_id"].tolist() == [1]
+
+
+def test_get_profile_returns_ordered_time_series(sample_repo: ReactorRepository) -> None:
+    profile = sample_repo.get_profile(0)
+    assert profile["time_min"].tolist() == [0.0, 120.0, 240.0]
+    assert list(profile.columns) == [
+        "run_id",
+        "time_min",
+        "temp_z0_c",
+        "temp_zl_c",
+        "conversion_z0",
+        "conversion_zl",
+        "mw_zl_kda",
+        "pdi_zl",
+    ]
+
+
+def test_get_experimental_records_and_backends(sample_repo: ReactorRepository) -> None:
+    assert len(sample_repo.get_experimental_records()) == 134
+    assert len(sample_repo.get_experimental_records(thickness_mm=3.0)) == 66
+    assert len(sample_repo.get_experimental_records(thickness_mm=6.0)) == 68
+    assert len(sample_repo.get_experimental_records(thickness_mm=3.0, axial_position="z0")) == 33
+
+    backends = sample_repo.get_thermophysical_backends()
+    assert set(backends["backend_id"]) == {"open_literature", "local_tabular_c2"}
+
+
+def test_split_summary_and_leakage_detection(sample_repo: ReactorRepository) -> None:
+    summary = sample_repo.get_split_summary()
+    assert summary["run_count"].sum() == 2
+    assert sample_repo.find_split_leakage_conditions() == []
+
+    # Inject a synthetic split leak sharing condition_id=0 across train and test.
+    with closing(get_connection(sample_repo.db_path)) as conn:
+        conn.execute(
+            """
+            INSERT INTO simulation_runs (
+                run_id, condition_id, split, calibration_mode, thickness_mm,
+                t0_c, i0_mol_l, ta_in_c,
+                t_peak_z0_min, temp_peak_z0_c, t_peak_zl_min, temp_peak_zl_c,
+                delta_t_peak_c, x_final_z0, x_final_zl, mw_final_kda, pdi_final
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                99,
+                0,
+                "test",
+                "optimized",
+                6.0,
+                52.79,
+                0.0363,
+                50.63,
+                98.0,
+                82.0,
+                87.0,
+                88.0,
+                6.0,
+                0.93,
+                0.96,
+                1.05,
+                8.0,
+            ),
+        )
+        conn.commit()
+
+    assert sample_repo.find_split_leakage_conditions() == [0]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "' OR '1'='1",
+        "train'; DROP TABLE simulation_runs; --",
+        "train UNION SELECT * FROM experimental_records --",
+        "trani",
+    ],
+)
+def test_sql_injection_and_typo_payloads_are_rejected_without_harm(
+    sample_repo: ReactorRepository, payload: str
+) -> None:
+    with pytest.raises(ValueError, match="Invalid split"):
+        sample_repo.get_runs(split=payload)
+
+    with pytest.raises(ValueError, match="Invalid axial_position"):
+        sample_repo.get_experimental_records(axial_position=payload)
+
+    # Confirm the database was completely untouched.
+    assert len(sample_repo.get_runs()) == 2
+    assert len(sample_repo.get_experimental_records()) == 134
+
+
+@pytest.mark.parametrize(
+    "invalid_kwargs",
+    [
+        {"thickness_mm": 4.5},
+        {"t0_range": (70.0, 20.0)},
+        {"i0_range": (float("nan"), 0.05)},
+    ],
+)
+def test_get_runs_rejects_invalid_numeric_filters(
+    sample_repo: ReactorRepository, invalid_kwargs: dict[str, object]
+) -> None:
+    with pytest.raises(ValueError):
+        sample_repo.get_runs(**invalid_kwargs)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_run_id", [-1, True, "0"])
+def test_get_profile_rejects_invalid_run_id(
+    sample_repo: ReactorRepository, bad_run_id: object
+) -> None:
+    with pytest.raises(ValueError, match="non-negative integer"):
+        sample_repo.get_profile(bad_run_id)  # type: ignore[arg-type]
