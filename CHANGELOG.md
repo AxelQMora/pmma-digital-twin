@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Recorded `ADR-005` in `docs/DECISIONS.md` selecting SQLite (`sqlite3`) with `STRICT` tables, `PRAGMA foreign_keys = ON`, physical `CHECK` constraints, parameterized queries, and pickle-free numeric ingestion for `v0.2`.
+- Added strict SQLite relational DDL schema (`src/pmma_digital_twin/db/schema.sql`) with 4 normalized tables (`simulation_runs`, `simulation_profiles`, `experimental_records`, `thermophysical_backends`), `ON DELETE RESTRICT` foreign keys, physical `CHECK` constraints, and indexes.
+- Added centralized SQLite connection factory (`src/pmma_digital_twin/db/connection.py`) enforcing `PRAGMA foreign_keys = ON` and unit tests (`tests/test_db_schema.py`) verifying referential integrity and physical constraints.
 
 ### Changed
 - Updated `.gitignore` to exclude generated SQLite database artifacts (`data/processed/`, `*.db*`) and local `.agent/` scratch directories.
