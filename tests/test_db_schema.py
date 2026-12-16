@@ -186,3 +186,31 @@ def test_experimental_records_enforces_uniqueness() -> None:
                 """,
                 row,
             )
+
+
+def test_schema_rejects_infinite_floats_on_direct_sql_insert() -> None:
+    with get_connection(":memory:") as conn:
+        initialize_database(conn)
+        with pytest.raises(sqlite3.IntegrityError):
+            _insert_valid_run(conn, run_id=10, pdi_final=float("inf"))
+
+        _insert_valid_run(conn, run_id=0)
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                """
+                INSERT INTO simulation_profiles (
+                    run_id, time_min, temp_z0_c, temp_zl_c,
+                    conversion_z0, conversion_zl, mw_zl_kda, pdi_zl
+                ) VALUES (?, ?, 1e999, ?, ?, ?, ?, ?)
+                """,
+                (0, 10.0, 56.0, 0.5, 0.5, 100.0, 1.5),
+            )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                """
+                INSERT INTO experimental_records (
+                    thickness_mm, axial_position, time_min, temp_c, source_citation
+                ) VALUES (3.0, 'z0', 0.0, 1e999, 'Rivera-Toledo et al. (2006)')
+                """
+            )

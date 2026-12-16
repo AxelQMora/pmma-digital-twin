@@ -167,3 +167,92 @@ def test_ingest_database_rejects_misaligned_run_ids(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Mismatch between run_ids"):
         ingest_database(db_path, source_dir)
+
+
+def test_ingest_database_rejects_split_leakage(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    db_path = tmp_path / "reactor.db"
+    _write_synthetic_source_dir(source_dir)
+
+    csv_path = source_dir / SUMMARY_CSV_FILENAME
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+        fieldnames = list(rows[0].keys())
+    rows[1]["condicion_id"] = "0"
+    rows[1]["split"] = "test"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    with pytest.raises(ValueError, match="Split leakage detected"):
+        ingest_database(db_path, source_dir)
+
+
+def test_ingest_database_rejects_complex_npz_and_float_run_ids(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source_complex"
+    db_path = tmp_path / "reactor.db"
+    _write_synthetic_source_dir(source_dir)
+
+    npz_path = source_dir / PROFILES_NPZ_FILENAME
+    with np.load(npz_path) as data:
+        payload = {k: data[k] for k in data.files}
+    payload["T_z0"] = payload["T_z0"].astype(np.complex128) + 1j
+    np.savez(npz_path, **payload)
+
+    with pytest.raises(ValueError, match="non-real numeric dtype"):
+        ingest_database(db_path, source_dir)
+
+    source_dir_float = tmp_path / "source_float_ids"
+    _write_synthetic_source_dir(source_dir_float)
+    npz_float = source_dir_float / PROFILES_NPZ_FILENAME
+    with np.load(npz_float) as data:
+        payload = {k: data[k] for k in data.files}
+    payload["run_ids"] = np.array([0.9, 1.9], dtype=np.float64)
+    np.savez(npz_float, **payload)
+
+    with pytest.raises(ValueError, match="1D integer array"):
+        ingest_database(db_path, source_dir_float)
+
+
+def test_ingest_database_rejects_truncated_csv_row(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    db_path = tmp_path / "reactor.db"
+    _write_synthetic_source_dir(source_dir)
+
+    csv_path = source_dir / SUMMARY_CSV_FILENAME
+    lines = csv_path.read_text(encoding="utf-8").splitlines()
+    lines[-1] = "1,1,control_planta,optimizado,6.0"
+    csv_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Truncated or malformed CSV row"):
+        ingest_database(db_path, source_dir)
+
+
+def test_ingest_database_reconciles_legacy_mda_mw_and_rejects_mismatch(tmp_path: Path) -> None:
+    source_dir = tmp_path / "source"
+    db_path = tmp_path / "reactor.db"
+    _write_synthetic_source_dir(source_dir)
+
+    # Simulate legacy IFE dataset: CSV Mw_final_kDa is in MDa (2.09, 1.15) while NPZ Mw_zL is kDa.
+    npz_path = source_dir / PROFILES_NPZ_FILENAME
+    with np.load(npz_path) as data:
+        payload = {k: data[k] for k in data.files}
+    payload["Mw_zL"] = np.array(
+        [[0.0, 1800.0, 2089.38], [0.0, 1000.0, 1152.40]], dtype=np.float64
+    )
+    np.savez(npz_path, **payload)
+
+    ingest_database(db_path, source_dir)
+    with get_connection(db_path, read_only=True) as conn:
+        mw_values = [
+            row["mw_final_kda"]
+            for row in conn.execute("SELECT mw_final_kda FROM simulation_runs ORDER BY run_id;")
+        ]
+    assert mw_values == pytest.approx([2089.38, 1152.40])
+
+    # Truly inconsistent Mw must fail cleanly.
+    payload["Mw_zL"] = np.array([[0.0, 50.0, 75.0], [0.0, 50.0, 75.0]], dtype=np.float64)
+    np.savez(npz_path, **payload)
+    with pytest.raises(ValueError, match="Inconsistent Mw_final_kDa"):
+        ingest_database(db_path, source_dir, replace=True)

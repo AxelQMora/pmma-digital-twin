@@ -123,8 +123,16 @@ def test_sql_injection_and_typo_payloads_are_rejected_without_harm(
     "invalid_kwargs",
     [
         {"thickness_mm": 4.5},
+        {"thickness_mm": "3.0"},
+        {"thickness_mm": True},
+        {"split": ["train"]},
         {"t0_range": (70.0, 20.0)},
+        {"t0_range": (False, True)},
+        {"t0_range": ("20", "70")},
+        {"t0_range": (20.0,)},
+        {"t0_range": (20.0, 30.0, 40.0)},
         {"i0_range": (float("nan"), 0.05)},
+        {"ta_in_range": (40.0, float("inf"))},
     ],
 )
 def test_get_runs_rejects_invalid_numeric_filters(
@@ -132,6 +140,18 @@ def test_get_runs_rejects_invalid_numeric_filters(
 ) -> None:
     with pytest.raises(ValueError):
         sample_repo.get_runs(**invalid_kwargs)  # type: ignore[arg-type]
+
+
+def test_repository_read_only_does_not_create_missing_database(tmp_path: Path) -> None:
+    missing_dir = tmp_path / "ghost_dir"
+    missing_db = missing_dir / "does_not_exist.db"
+    repo = ReactorRepository(missing_db)
+
+    with pytest.raises(FileNotFoundError):
+        repo.get_runs()
+
+    assert not missing_db.exists()
+    assert not missing_dir.exists()
 
 
 @pytest.mark.parametrize("bad_run_id", [-1, True, "0"])
@@ -161,15 +181,23 @@ def test_real_database_physical_invariants_and_zero_leakage() -> None:
     assert len(repo.get_experimental_records()) == 134
     assert len(repo.get_thermophysical_backends()) == 2
 
-    with closing(get_connection(_LOCAL_DB_PATH)) as conn:
+    with closing(get_connection(_LOCAL_DB_PATH, read_only=True)) as conn:
         assert conn.execute("PRAGMA integrity_check;").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check;").fetchall() == []
         total_profiles = conn.execute("SELECT COUNT(*) FROM simulation_profiles;").fetchone()[0]
         assert total_profiles == 360 * 241
 
-    for run_id in runs["run_id"].tolist():
-        profile = repo.get_profile(int(run_id))
+    for row in runs.itertuples(index=False):
+        profile = repo.get_profile(int(row.run_id))
         assert len(profile) == 241
         assert np.all(np.diff(profile["conversion_z0"].to_numpy()) >= 0.0)
         assert np.all(np.diff(profile["conversion_zl"].to_numpy()) >= 0.0)
         assert float(profile["pdi_zl"].min()) >= 1.0
+        # Thermal lower bound with 0.01 C tolerance for 2-decimal CSV rounding of T0_C / Ta_in_C.
+        t_min_bound = min(float(row.t0_c), float(row.ta_in_c)) - 0.01
+        assert float(profile["temp_z0_c"].min()) >= t_min_bound
+        assert float(profile["temp_zl_c"].min()) >= t_min_bound
+        # Summary mw_final_kda must match final profile Mw in consistent kDa units.
+        assert float(row.mw_final_kda) == pytest.approx(
+            float(profile["mw_zl_kda"].iloc[-1]), rel=0.0, abs=1e-6
+        )

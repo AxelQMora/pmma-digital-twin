@@ -77,12 +77,54 @@ ORDER BY condition_id ASC;
 """
 
 
+def _validate_split(split: str | None) -> str | None:
+    if split is None:
+        return None
+    if not isinstance(split, str) or split not in VALID_SPLITS:
+        allowed = ", ".join(sorted(VALID_SPLITS))
+        raise ValueError(f"Invalid split {split!r}. Allowed values: {allowed}.")
+    return split
+
+
+def _validate_thickness(thickness_mm: float | None) -> float | None:
+    if thickness_mm is None:
+        return None
+    if (
+        isinstance(thickness_mm, bool)
+        or not isinstance(thickness_mm, (int, float))
+        or float(thickness_mm) not in VALID_THICKNESSES
+    ):
+        allowed = ", ".join(str(v) for v in sorted(VALID_THICKNESSES))
+        raise ValueError(f"Invalid thickness_mm {thickness_mm!r}. Allowed values: {allowed}.")
+    return float(thickness_mm)
+
+
+def _validate_axial_position(axial_position: str | None) -> str | None:
+    if axial_position is None:
+        return None
+    if not isinstance(axial_position, str) or axial_position not in VALID_AXIAL_POSITIONS:
+        allowed = ", ".join(sorted(VALID_AXIAL_POSITIONS))
+        raise ValueError(
+            f"Invalid axial_position {axial_position!r}. Allowed values: {allowed}."
+        )
+    return axial_position
+
+
 def _validate_range(
     bounds: tuple[float, float] | None, field_name: str
 ) -> tuple[float | None, float | None]:
     if bounds is None:
         return (None, None)
+    if not isinstance(bounds, (tuple, list)) or len(bounds) != 2:
+        raise ValueError(f"{field_name} must be a 2-element (min, max) tuple, got {bounds!r}.")
     low, high = bounds
+    if (
+        isinstance(low, bool)
+        or isinstance(high, bool)
+        or not isinstance(low, (int, float))
+        or not isinstance(high, (int, float))
+    ):
+        raise ValueError(f"{field_name} bounds must be real numbers, got {bounds!r}.")
     if not (math.isfinite(low) and math.isfinite(high)):
         raise ValueError(f"{field_name} bounds must be finite numbers, got {bounds!r}.")
     if low > high:
@@ -111,21 +153,16 @@ class ReactorRepository:
         ta_in_range: tuple[float, float] | None = None,
     ) -> pd.DataFrame:
         """Query simulation runs with allowlist validation and parameterized SQL."""
-        if split is not None and split not in VALID_SPLITS:
-            allowed = ", ".join(sorted(VALID_SPLITS))
-            raise ValueError(f"Invalid split {split!r}. Allowed values: {allowed}.")
-        if thickness_mm is not None and float(thickness_mm) not in VALID_THICKNESSES:
-            allowed = ", ".join(str(v) for v in sorted(VALID_THICKNESSES))
-            raise ValueError(f"Invalid thickness_mm {thickness_mm!r}. Allowed values: {allowed}.")
+        split_val = _validate_split(split)
+        thickness_val = _validate_thickness(thickness_mm)
 
         t0_min, t0_max = _validate_range(t0_range, "t0_range")
         i0_min, i0_max = _validate_range(i0_range, "i0_range")
         ta_min, ta_max = _validate_range(ta_in_range, "ta_in_range")
-        thickness_val = None if thickness_mm is None else float(thickness_mm)
 
         params = (
-            split,
-            split,
+            split_val,
+            split_val,
             thickness_val,
             thickness_val,
             t0_min,
@@ -141,14 +178,14 @@ class ReactorRepository:
             ta_max,
             ta_max,
         )
-        with closing(get_connection(self._db_path)) as conn:
+        with closing(get_connection(self._db_path, read_only=True)) as conn:
             return pd.read_sql_query(_SELECT_RUNS_SQL, conn, params=params)
 
     def get_profile(self, run_id: int) -> pd.DataFrame:
         """Return the deterministic time-series profile for a single ``run_id``."""
         if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id < 0:
             raise ValueError(f"run_id must be a non-negative integer, got {run_id!r}.")
-        with closing(get_connection(self._db_path)) as conn:
+        with closing(get_connection(self._db_path, read_only=True)) as conn:
             return pd.read_sql_query(_SELECT_PROFILE_SQL, conn, params=(run_id,))
 
     def get_experimental_records(
@@ -158,32 +195,25 @@ class ReactorRepository:
         axial_position: str | None = None,
     ) -> pd.DataFrame:
         """Return pilot-plant experimental temperature records (Rivera-Toledo et al., 2006)."""
-        if thickness_mm is not None and float(thickness_mm) not in VALID_THICKNESSES:
-            allowed = ", ".join(str(v) for v in sorted(VALID_THICKNESSES))
-            raise ValueError(f"Invalid thickness_mm {thickness_mm!r}. Allowed values: {allowed}.")
-        if axial_position is not None and axial_position not in VALID_AXIAL_POSITIONS:
-            allowed = ", ".join(sorted(VALID_AXIAL_POSITIONS))
-            raise ValueError(
-                f"Invalid axial_position {axial_position!r}. Allowed values: {allowed}."
-            )
+        thickness_val = _validate_thickness(thickness_mm)
+        axial_val = _validate_axial_position(axial_position)
 
-        thickness_val = None if thickness_mm is None else float(thickness_mm)
-        params = (thickness_val, thickness_val, axial_position, axial_position)
-        with closing(get_connection(self._db_path)) as conn:
+        params = (thickness_val, thickness_val, axial_val, axial_val)
+        with closing(get_connection(self._db_path, read_only=True)) as conn:
             return pd.read_sql_query(_SELECT_EXPERIMENTAL_SQL, conn, params=params)
 
     def get_thermophysical_backends(self) -> pd.DataFrame:
         """Return metadata for registered thermophysical closure backends (ADR-003)."""
-        with closing(get_connection(self._db_path)) as conn:
+        with closing(get_connection(self._db_path, read_only=True)) as conn:
             return pd.read_sql_query(_SELECT_BACKENDS_SQL, conn)
 
     def get_split_summary(self) -> pd.DataFrame:
         """Return run counts grouped by split and sheet thickness."""
-        with closing(get_connection(self._db_path)) as conn:
+        with closing(get_connection(self._db_path, read_only=True)) as conn:
             return pd.read_sql_query(_SELECT_SPLIT_SUMMARY_SQL, conn)
 
     def find_split_leakage_conditions(self) -> list[int]:
         """Return any ``condition_id`` appearing in more than one split (must be empty)."""
-        with closing(get_connection(self._db_path)) as conn:
+        with closing(get_connection(self._db_path, read_only=True)) as conn:
             rows = conn.execute(_SELECT_LEAKAGE_SQL).fetchall()
         return [int(row["condition_id"]) for row in rows]

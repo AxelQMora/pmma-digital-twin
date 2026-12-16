@@ -37,6 +37,26 @@ CALIBRATION_NORMALIZATION: dict[str, str] = {
     "uncalibrated": "uncalibrated",
 }
 
+_REQUIRED_CSV_COLUMNS: tuple[str, ...] = (
+    "run_id",
+    "condicion_id",
+    "split",
+    "modo_calibracion",
+    "espesor_mm",
+    "T0_C",
+    "I0_mol_L",
+    "Ta_in_C",
+    "t_pico_z0_min",
+    "T_pico_z0_C",
+    "t_pico_zL_min",
+    "T_pico_zL_C",
+    "Delta_T_pico_L_0_C",
+    "X_final_z0",
+    "X_final_zL",
+    "Mw_final_kDa",
+    "PDI_final",
+)
+
 _REQUIRED_NPZ_ARRAYS: tuple[str, ...] = (
     "t_eval.npy",
     "run_ids.npy",
@@ -78,7 +98,15 @@ def _load_summary_rows(csv_path: Path) -> list[tuple[object, ...]]:
     rows: list[tuple[object, ...]] = []
     with csv_path.open("r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
-        for row in reader:
+        if reader.fieldnames is None:
+            raise ValueError(f"Summary CSV is missing header row: {csv_path}")
+        missing_cols = [col for col in _REQUIRED_CSV_COLUMNS if col not in reader.fieldnames]
+        if missing_cols:
+            raise ValueError(f"Summary CSV {csv_path} is missing required columns: {missing_cols}")
+
+        for line_no, row in enumerate(reader, start=2):
+            if None in row or any(row[col] is None for col in _REQUIRED_CSV_COLUMNS):
+                raise ValueError(f"Truncated or malformed CSV row at line {line_no} in {csv_path}.")
             rows.append(
                 (
                     int(row["run_id"]),
@@ -107,8 +135,26 @@ def _load_summary_rows(csv_path: Path) -> list[tuple[object, ...]]:
     return rows
 
 
+def _validate_no_split_leakage(summary_rows: list[tuple[object, ...]]) -> None:
+    """Reject ingestion if any operating ``condition_id`` appears in multiple splits."""
+    condition_splits: dict[int, str] = {}
+    leaked: set[int] = set()
+    for row in summary_rows:
+        condition_id = int(row[1])  # type: ignore[arg-type]
+        split = str(row[2])
+        previous = condition_splits.get(condition_id)
+        if previous is None:
+            condition_splits[condition_id] = split
+        elif previous != split:
+            leaked.add(condition_id)
+    if leaked:
+        raise ValueError(
+            f"Split leakage detected during ingestion for condition_id(s): {sorted(leaked)}"
+        )
+
+
 def _load_numeric_npz_arrays(npz_path: Path) -> dict[str, np.ndarray]:
-    """Safely load only pure numeric ``.npy`` members from an ``.npz`` archive without pickle."""
+    """Safely load pure real numeric ``.npy`` members from an ``.npz`` archive without pickle."""
     arrays: dict[str, np.ndarray] = {}
     with zipfile.ZipFile(npz_path, "r") as archive:
         available = set(archive.namelist())
@@ -119,9 +165,11 @@ def _load_numeric_npz_arrays(npz_path: Path) -> dict[str, np.ndarray]:
         for member_name in _REQUIRED_NPZ_ARRAYS:
             with archive.open(member_name, "r") as member_fp:
                 arr = read_array(io.BytesIO(member_fp.read()), allow_pickle=False)
-            if not np.issubdtype(arr.dtype, np.number):
+            if not (
+                np.issubdtype(arr.dtype, np.floating) or np.issubdtype(arr.dtype, np.integer)
+            ):
                 raise ValueError(
-                    f"Array {member_name} has non-numeric dtype {arr.dtype}; refusing to load."
+                    f"Array {member_name} has non-real numeric dtype {arr.dtype}; refusing to load."
                 )
             if not np.all(np.isfinite(arr)):
                 raise ValueError(f"Array {member_name} contains NaN or Inf values.")
@@ -129,12 +177,51 @@ def _load_numeric_npz_arrays(npz_path: Path) -> dict[str, np.ndarray]:
     return arrays
 
 
+def _reconcile_summary_mw_kda(
+    summary_rows: list[tuple[object, ...]], arrays: dict[str, np.ndarray]
+) -> list[tuple[object, ...]]:
+    """Reconcile ``simulation_runs.mw_final_kda`` against ``Mw_zL[:, -1]`` in kDa.
+
+    The legacy IFE summary CSV stored ``Mw_final_kDa`` in MDa (a factor of 1000 smaller
+    than the kDa profile array ``Mw_zL``). When the CSV value matches either kDa directly
+    or MDa (within 2-decimal CSV rounding tolerance), the full-precision kDa value from
+    ``Mw_zL[:, -1]`` is stored so both tables share consistent kDa units.
+    """
+    mw_final_profile = arrays["Mw_zL"][:, -1]
+    reconciled: list[tuple[object, ...]] = []
+    for idx, row in enumerate(summary_rows):
+        run_id = int(row[0])  # type: ignore[arg-type]
+        csv_mw = float(row[15])  # type: ignore[arg-type]
+        prof_mw_kda = float(mw_final_profile[idx])
+
+        matches_kda = abs(csv_mw - prof_mw_kda) <= max(0.01, 1e-3 * abs(prof_mw_kda))
+        matches_legacy_mda = abs(csv_mw - (prof_mw_kda / 1000.0)) <= 0.01
+        if not (matches_kda or matches_legacy_mda):
+            raise ValueError(
+                f"Inconsistent Mw_final_kDa for run_id={run_id}: "
+                f"CSV={csv_mw}, profile_final_kda={prof_mw_kda}."
+            )
+        reconciled.append((*row[:15], prof_mw_kda, row[16]))
+    return reconciled
+
+
 def _build_profile_rows(
     arrays: dict[str, np.ndarray], expected_run_ids: list[int]
 ) -> list[tuple[int, float, float, float, float, float, float, float]]:
     """Validate shapes/IDs and flatten deterministic time-series arrays into SQL-ready rows."""
     t_eval = arrays["t_eval"]
-    run_ids = [int(rid) for rid in arrays["run_ids"].tolist()]
+    if t_eval.ndim != 1 or t_eval.shape[0] == 0:
+        raise ValueError(f"Array t_eval must be a non-empty 1D array, got shape {t_eval.shape}.")
+    if t_eval.shape[0] > 1 and not np.all(np.diff(t_eval) > 0.0):
+        raise ValueError("Array t_eval must be strictly increasing.")
+
+    run_ids_arr = arrays["run_ids"]
+    if run_ids_arr.ndim != 1 or not np.issubdtype(run_ids_arr.dtype, np.integer):
+        raise ValueError(
+            f"Array run_ids must be a 1D integer array, got shape {run_ids_arr.shape} "
+            f"and dtype {run_ids_arr.dtype}."
+        )
+    run_ids = [int(rid) for rid in run_ids_arr.tolist()]
     if run_ids != expected_run_ids:
         raise ValueError("Mismatch between run_ids in summary CSV and profiles NPZ.")
 
@@ -196,9 +283,11 @@ def ingest_database(
     npz_path = source_root / PROFILES_NPZ_FILENAME
 
     summary_rows = _load_summary_rows(csv_path)
+    _validate_no_split_leakage(summary_rows)
     expected_run_ids = [int(row[0]) for row in summary_rows]
     arrays = _load_numeric_npz_arrays(npz_path)
     profile_rows = _build_profile_rows(arrays, expected_run_ids)
+    summary_rows = _reconcile_summary_mw_kda(summary_rows, arrays)
     experimental_rows = get_experimental_records()
     backend_rows = [
         (
