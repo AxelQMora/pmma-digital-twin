@@ -104,9 +104,7 @@ def _validate_axial_position(axial_position: str | None) -> str | None:
         return None
     if not isinstance(axial_position, str) or axial_position not in VALID_AXIAL_POSITIONS:
         allowed = ", ".join(sorted(VALID_AXIAL_POSITIONS))
-        raise ValueError(
-            f"Invalid axial_position {axial_position!r}. Allowed values: {allowed}."
-        )
+        raise ValueError(f"Invalid axial_position {axial_position!r}. Allowed values: {allowed}.")
     return axial_position
 
 

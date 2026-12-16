@@ -238,9 +238,7 @@ def test_ingest_database_reconciles_legacy_mda_mw_and_rejects_mismatch(tmp_path:
     npz_path = source_dir / PROFILES_NPZ_FILENAME
     with np.load(npz_path) as data:
         payload = {k: data[k] for k in data.files}
-    payload["Mw_zL"] = np.array(
-        [[0.0, 1800.0, 2089.38], [0.0, 1000.0, 1152.40]], dtype=np.float64
-    )
+    payload["Mw_zL"] = np.array([[0.0, 1800.0, 2089.38], [0.0, 1000.0, 1152.40]], dtype=np.float64)
     np.savez(npz_path, **payload)
 
     ingest_database(db_path, source_dir)

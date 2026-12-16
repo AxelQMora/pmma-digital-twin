@@ -165,9 +165,7 @@ def _load_numeric_npz_arrays(npz_path: Path) -> dict[str, np.ndarray]:
         for member_name in _REQUIRED_NPZ_ARRAYS:
             with archive.open(member_name, "r") as member_fp:
                 arr = read_array(io.BytesIO(member_fp.read()), allow_pickle=False)
-            if not (
-                np.issubdtype(arr.dtype, np.floating) or np.issubdtype(arr.dtype, np.integer)
-            ):
+            if not (np.issubdtype(arr.dtype, np.floating) or np.issubdtype(arr.dtype, np.integer)):
                 raise ValueError(
                     f"Array {member_name} has non-real numeric dtype {arr.dtype}; refusing to load."
                 )

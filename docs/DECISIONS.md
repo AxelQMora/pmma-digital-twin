@@ -10,7 +10,7 @@ This document tracks key architectural, legal, security, and engineering governa
 | [ADR-002](#adr-002-engineering-governance-and-change-traceability) | Engineering Governance and Change Traceability | Accepted | `v0.1.0` |
 | [ADR-003](#adr-003-decoupled-thermophysical-closure-architecture-strategy-pattern) | Decoupled Thermophysical Closure Architecture (Strategy Pattern) | Accepted | `v0.1.0` / `v0.3` |
 | [ADR-004](#adr-004-ml-artifact-security-and-safe-serialization-policy) | ML Artifact Security and Safe Serialization Policy | Accepted Policy | `v0.1.0` / `v0.4` |
-| [ADR-005](#adr-005-relational-sql-engine-and-data-layer-strategy) | Relational SQL Engine and Data Layer Strategy | Accepted | `v0.2` |
+| [ADR-005](#adr-005-relational-sql-engine-and-data-layer-strategy) | Relational SQL Engine and Data Layer Strategy | Accepted | `v0.2.0` |
 
 ---
 
@@ -59,15 +59,15 @@ This document tracks key architectural, legal, security, and engineering governa
 
 ### ADR-005: Relational SQL Engine and Data Layer Strategy
 
-- **Status:** Accepted (implemented in `v0.2`)
+- **Status:** Accepted (implemented in `v0.2.0`)
 - **Context:** The project needs a reproducible relational data layer storing 134 pilot-plant experimental records (Rivera-Toledo et al., 2006), 360 deterministic 1D MOL simulation runs with their grouped `train`/`val`/`test`/`control` splits and 241-point time-series profiles (`T_z0`, `T_zL`, `X_z0`, `X_zL`, `Mw_zL`, `PDI_zL`), and thermophysical backend metadata (`ADR-003`). The dataset is scientific, bounded (~6–8 MB), and read-heavy in downstream API/UI usage.
 - **Decision:**
   - Use **SQLite** via Python's standard `sqlite3` library to maximize zero-configuration reproducibility across local environments and CI without requiring external database servers.
-  - Enforce relational and physical integrity inside the engine by always enabling `PRAGMA foreign_keys = ON` per connection, defining `STRICT` tables in normalized long format, and encoding physical invariants (`0 <= conversion <= 1`, `PDI >= 1.0`, valid sheet thicknesses `{3.0, 6.0} mm`, valid split labels) as `CHECK` constraints.
-  - Require 100% parameterized SQL queries (`?` placeholders) behind a dedicated repository module to prevent SQL injection.
-  - Ingest synthetic profiles from `banco_datos_resumen.csv` and pure `float64` `.npy` arrays inside `banco_datos_pmma.npz` without `pickle` deserialization (`allow_pickle=False` / header-validated reading), avoiding Excel dependencies.
+  - Enforce relational and physical integrity inside the engine by always enabling `PRAGMA foreign_keys = ON` per connection, defining `STRICT` tables in normalized long format, and encoding physical invariants (`0 <= conversion <= 1`, `PDI >= 1.0`, valid sheet thicknesses `{3.0, 6.0} mm`, valid split labels, and finite upper bounds `< 1e308` against IEEE 754 `±Inf`) as `CHECK` constraints.
+  - Require 100% parameterized SQL queries (`?` placeholders) behind a dedicated read-only repository (`ReactorRepository`, opening SQLite in strict `mode=ro` URI mode) with allowlist and strict type validation to prevent SQL injection and unintended file creation.
+  - Ingest synthetic profiles from `banco_datos_resumen.csv` and pure real numeric `.npy` arrays inside `banco_datos_pmma.npz` without `pickle` deserialization (`allow_pickle=False`), enforcing zero split leakage across `condition_id`s and reconciling legacy MDa `Mw_final_kDa` summary values into consistent kDa units from `Mw_zL[:, -1]`.
   - Exclude generated `.db` binaries from Git via `.gitignore` (`data/processed/`, `*.db`) and build the database reproducibly via an atomic transactional ingestion pipeline.
-- **Consequences:** Zero server friction for contributors and GitHub Actions CI, strong engine-level integrity enforcement, and clean separation between SQL access and physical/ML code. Trade-off: limited concurrent multi-writer scalability (acceptable for a static scientific dataset) and explicit discipline required to enable foreign keys on every connection.
+- **Consequences:** Zero server friction for contributors and GitHub Actions CI, strong engine-level integrity enforcement, verified physical/unit consistency across summary and profile tables, and clean separation between SQL access and physical/ML code. Trade-off: limited concurrent multi-writer scalability (acceptable for a static scientific dataset) and explicit discipline required to enable foreign keys on every connection.
 
 ---
 
