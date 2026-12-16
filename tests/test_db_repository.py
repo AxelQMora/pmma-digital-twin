@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from contextlib import closing
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 from pmma_digital_twin.db import ReactorRepository, get_connection
+
+_LOCAL_DB_PATH = Path("data/processed/pmma_reactor.db")
 
 
 def test_get_runs_supports_split_thickness_and_operating_ranges(
@@ -136,3 +140,36 @@ def test_get_profile_rejects_invalid_run_id(
 ) -> None:
     with pytest.raises(ValueError, match="non-negative integer"):
         sample_repo.get_profile(bad_run_id)  # type: ignore[arg-type]
+
+
+def test_sample_profiles_satisfy_conversion_monotonicity(sample_repo: ReactorRepository) -> None:
+    for run_id in sample_repo.get_runs()["run_id"].tolist():
+        profile = sample_repo.get_profile(int(run_id))
+        assert np.all(np.diff(profile["conversion_z0"].to_numpy()) >= 0.0)
+        assert np.all(np.diff(profile["conversion_zl"].to_numpy()) >= 0.0)
+
+
+@pytest.mark.skipif(
+    not _LOCAL_DB_PATH.exists(),
+    reason="Local generated pmma_reactor.db is gitignored and not required in CI.",
+)
+def test_real_database_physical_invariants_and_zero_leakage() -> None:
+    repo = ReactorRepository(_LOCAL_DB_PATH)
+    runs = repo.get_runs()
+    assert len(runs) == 360
+    assert repo.find_split_leakage_conditions() == []
+    assert len(repo.get_experimental_records()) == 134
+    assert len(repo.get_thermophysical_backends()) == 2
+
+    with closing(get_connection(_LOCAL_DB_PATH)) as conn:
+        assert conn.execute("PRAGMA integrity_check;").fetchone()[0] == "ok"
+        assert conn.execute("PRAGMA foreign_key_check;").fetchall() == []
+        total_profiles = conn.execute("SELECT COUNT(*) FROM simulation_profiles;").fetchone()[0]
+        assert total_profiles == 360 * 241
+
+    for run_id in runs["run_id"].tolist():
+        profile = repo.get_profile(int(run_id))
+        assert len(profile) == 241
+        assert np.all(np.diff(profile["conversion_z0"].to_numpy()) >= 0.0)
+        assert np.all(np.diff(profile["conversion_zl"].to_numpy()) >= 0.0)
+        assert float(profile["pdi_zl"].min()) >= 1.0
