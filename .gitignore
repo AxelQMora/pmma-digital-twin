@@ -1,6 +1,14 @@
 # Local private governance, planning, and learning notes (Spanish, not for public repo)
 instrucciones.md
 notas_aprendizaje.md
+.agent/
+
+# Generated local SQLite databases and processed data outputs (ADR-005)
+data/processed/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Secrets and environment variables
 .env

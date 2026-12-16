@@ -10,6 +10,7 @@ This document tracks key architectural, legal, security, and engineering governa
 | [ADR-002](#adr-002-engineering-governance-and-change-traceability) | Engineering Governance and Change Traceability | Accepted | `v0.1.0` |
 | [ADR-003](#adr-003-decoupled-thermophysical-closure-architecture-strategy-pattern) | Decoupled Thermophysical Closure Architecture (Strategy Pattern) | Accepted | `v0.1.0` / `v0.3` |
 | [ADR-004](#adr-004-ml-artifact-security-and-safe-serialization-policy) | ML Artifact Security and Safe Serialization Policy | Accepted Policy | `v0.1.0` / `v0.4` |
+| [ADR-005](#adr-005-relational-sql-engine-and-data-layer-strategy) | Relational SQL Engine and Data Layer Strategy | Accepted | `v0.2` |
 
 ---
 
@@ -56,13 +57,24 @@ This document tracks key architectural, legal, security, and engineering governa
   - In `v0.4`, export the SGML surrogate model (`StandardScaler`, `PCA`, and 5 MLP ensemble weights) to a safe, non-executable weight serialization format (e.g., ONNX, `safetensors`, or explicit `.npz`/JSON arrays with deterministic reconstruction) accompanied by SHA-256 integrity verification on load.
 - **Consequences:** Prevents deserialization vulnerabilities in the future public API and web application while maintaining exact numerical reproducibility (`R²_test ≈ 0.9825`, `RMSE_test ≈ 1.62 °C`).
 
+### ADR-005: Relational SQL Engine and Data Layer Strategy
+
+- **Status:** Accepted (implemented in `v0.2`)
+- **Context:** The project needs a reproducible relational data layer storing 134 pilot-plant experimental records (Rivera-Toledo et al., 2006), 360 deterministic 1D MOL simulation runs with their grouped `train`/`val`/`test`/`control` splits and 241-point time-series profiles (`T_z0`, `T_zL`, `X_z0`, `X_zL`, `Mw_zL`, `PDI_zL`), and thermophysical backend metadata (`ADR-003`). The dataset is scientific, bounded (~6–8 MB), and read-heavy in downstream API/UI usage.
+- **Decision:**
+  - Use **SQLite** via Python's standard `sqlite3` library to maximize zero-configuration reproducibility across local environments and CI without requiring external database servers.
+  - Enforce relational and physical integrity inside the engine by always enabling `PRAGMA foreign_keys = ON` per connection, defining `STRICT` tables in normalized long format, and encoding physical invariants (`0 <= conversion <= 1`, `PDI >= 1.0`, valid sheet thicknesses `{3.0, 6.0} mm`, valid split labels) as `CHECK` constraints.
+  - Require 100% parameterized SQL queries (`?` placeholders) behind a dedicated repository module to prevent SQL injection.
+  - Ingest synthetic profiles from `banco_datos_resumen.csv` and pure `float64` `.npy` arrays inside `banco_datos_pmma.npz` without `pickle` deserialization (`allow_pickle=False` / header-validated reading), avoiding Excel dependencies.
+  - Exclude generated `.db` binaries from Git via `.gitignore` (`data/processed/`, `*.db`) and build the database reproducibly via an atomic transactional ingestion pipeline.
+- **Consequences:** Zero server friction for contributors and GitHub Actions CI, strong engine-level integrity enforcement, and clean separation between SQL access and physical/ML code. Trade-off: limited concurrent multi-writer scalability (acceptable for a static scientific dataset) and explicit discipline required to enable foreign keys on every connection.
+
 ---
 
 ## Planned Decisions (Pending Target Versions)
 
 | ID | Topic | Target Version | Options to Evaluate |
 | :--- | :--- | :--- | :--- |
-| `ADR-005` | Relational SQL Engine | `v0.2` | SQLite vs. PostgreSQL for experimental records, thermophysical closure metadata, and the 360 synthetic simulation runs with parameterized queries. |
 | `ADR-006` | Concrete Safe ML Weight Format | `v0.4` | ONNX vs. `safetensors` vs. explicit `.npz`/JSON weights with SHA-256 verification. |
 | `ADR-007` | Web API & Interactive UI Stack | `v0.5` | Backend API + interactive frontend framework balancing UX clarity, server-side input validation, and maintainability. |
 | `ADR-008` | Public HTTPS Deployment Platform | `v1.0` | Hosting platform with HTTPS, predictable costs, and strong support for the `v0.5` stack. |
